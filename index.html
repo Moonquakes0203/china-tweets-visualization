@@ -1,0 +1,711 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>全球涉华推文数据可视化分析</title>
+<style>
+  :root {
+    --page: #0b0b0b;
+    --surface: #191919;
+    --border: rgba(255,255,255,0.10);
+    --text-primary: #efefef;
+    --text-secondary: #9c9c9c;
+    --grid: #303030;
+    --baseline: #474747;
+    --blue: #338ced;
+    --green: #0aac23;
+    --red: #eb6263;
+    --gray: #9c9c9c;
+    --accent: #338ced;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: var(--page);
+    color: var(--text-primary);
+    font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    padding: 20px 24px 32px;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1280px; margin: 0 auto; }
+
+  /* ===== 标题 ===== */
+  header {
+    display: flex; align-items: flex-end; justify-content: space-between;
+    padding: 6px 2px 18px;
+  }
+  header .title h1 {
+    font-size: 26px; font-weight: 700; letter-spacing: .5px;
+  }
+  header .title h1 .bar {
+    display: inline-block; width: 5px; height: 22px; margin-right: 12px;
+    background: linear-gradient(var(--blue), #0f4a96); border-radius: 2px;
+    vertical-align: -3px;
+  }
+  header .title p { color: var(--text-secondary); font-size: 13px; margin-top: 8px; }
+  header .meta {
+    text-align: right; color: var(--text-secondary); font-size: 12px; line-height: 1.7;
+  }
+
+  /* ===== KPI ===== */
+  .kpi-row {
+    display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; margin-bottom: 16px;
+  }
+  .kpi {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+    padding: 18px 20px;
+  }
+  .kpi .label { color: var(--text-secondary); font-size: 13px; }
+  .kpi .value {
+    font-size: 30px; font-weight: 700; margin-top: 8px;
+    font-variant-numeric: tabular-nums;
+  }
+  .kpi .value .unit { font-size: 14px; font-weight: 500; color: var(--text-secondary); margin-left: 3px; }
+  .kpi .sub { color: var(--text-secondary); font-size: 12px; margin-top: 6px; }
+  .kpi .value.accent { color: var(--accent); }
+
+  /* ===== 网格 ===== */
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+    padding: 18px 20px 14px; display: flex; flex-direction: column; min-width: 0;
+  }
+  .card.span2 { grid-column: 1 / -1; }
+  .card-head {
+    display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;
+  }
+  .card-head h2 { font-size: 15px; font-weight: 600; }
+  .card-head .hint { color: var(--text-secondary); font-size: 12px; }
+  .chart { flex: 1; position: relative; }
+  .chart svg { display: block; }
+
+  /* 切换按钮 */
+  .seg { display: flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .seg button {
+    background: transparent; color: var(--text-secondary); border: none; cursor: pointer;
+    padding: 5px 13px; font-size: 12px; font-family: inherit;
+  }
+  .seg button + button { border-left: 1px solid var(--border); }
+  .seg button.active { background: var(--blue); color: #fff; }
+  .seg.year-seg button { padding: 5px 10px; font-variant-numeric: tabular-nums; }
+
+  /* 年度概览 KPI */
+  .year-kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 4px; }
+  .year-kpi .yk {
+    background: rgba(255,255,255,0.03); border: 1px solid var(--border); border-radius: 10px;
+    padding: 14px 18px;
+  }
+  .year-kpi .yk .label { color: var(--text-secondary); font-size: 12px; }
+  .year-kpi .yk .value {
+    font-size: 26px; font-weight: 700; margin-top: 6px;
+    font-variant-numeric: tabular-nums;
+  }
+  .year-kpi .yk .value .unit { font-size: 13px; font-weight: 500; color: var(--text-secondary); margin-left: 3px; }
+  .year-kpi .yk .value.accent { color: var(--accent); }
+  .year-kpi .yk .sub { color: var(--text-secondary); font-size: 11px; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  @media (max-width: 900px) { .year-kpi { grid-template-columns: repeat(2, 1fr); } }
+
+  /* 图例 */
+  .legend { display: flex; gap: 16px; align-items: center; font-size: 12px; color: var(--text-secondary); }
+  .legend .item { display: flex; align-items: center; gap: 6px; }
+  .legend .dot { width: 9px; height: 9px; border-radius: 50%; }
+
+  /* 表格 */
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--grid); }
+  th { color: var(--text-secondary); font-weight: 500; font-size: 12px; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  td .rank { color: var(--text-secondary); }
+  .tweet-text {
+    max-width: 520px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    display: inline-block; vertical-align: middle;
+  }
+  .badge { color: var(--blue); font-size: 12px; }
+
+  footer { color: var(--text-secondary); font-size: 12px; text-align: center; margin-top: 22px; line-height: 1.7; }
+
+  /* tooltip */
+  .tooltip {
+    position: fixed; pointer-events: none; background: #232323; border: 1px solid var(--baseline);
+    border-radius: 8px; padding: 9px 12px; font-size: 12px; line-height: 1.6; color: var(--text-primary);
+    opacity: 0; transition: opacity .12s; z-index: 100; max-width: 300px; box-shadow: 0 6px 20px rgba(0,0,0,.4);
+  }
+  .tooltip .tt-title { font-weight: 600; margin-bottom: 3px; }
+  .tooltip .tt-row { color: var(--text-secondary); }
+
+  @media (max-width: 900px) {
+    .kpi-row { grid-template-columns: repeat(2, 1fr); }
+    .grid { grid-template-columns: 1fr; }
+    .card.span2 { grid-column: auto; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="title">
+      <h1><span class="bar"></span>全球涉华推文数据可视化分析</h1>
+      <p>基于 Twitter 涉华（China / Chinese）推文数据 · 2014—2022 年 · 1,820,710 条</p>
+    </div>
+    <div class="meta">
+      <div>数据来源：China Chinese 推文数据集</div>
+      <div>工具：D3.js v7 · 可视化系统</div>
+    </div>
+  </header>
+
+  <section class="kpi-row" id="kpi"></section>
+
+  <main class="grid">
+    <div class="card span2">
+      <div class="card-head">
+        <h2>涉华推文关注度时间趋势</h2>
+        <div class="seg" id="metric-seg">
+          <button data-m="count" class="active">推文量</button>
+          <button data-m="like">点赞数</button>
+          <button data-m="rt">转发数</button>
+        </div>
+      </div>
+      <div class="chart" id="chart-timeline"></div>
+    </div>
+
+    <div class="card span2">
+      <div class="card-head">
+        <h2>年度概览 <span class="hint" style="font-weight:400">选择年份后，下方各图联动切换为该年数据</span></h2>
+        <div class="seg year-seg" id="year-seg"></div>
+      </div>
+      <div class="year-kpi" id="year-kpi"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>主题类别分布</h2><span class="hint">按推文数量</span></div>
+      <div class="chart" id="chart-classes"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>情感极性分布</h2>
+        <div class="legend">
+          <span class="item"><span class="dot" style="background:#eb6263"></span>负面</span>
+          <span class="item"><span class="dot" style="background:#9c9c9c"></span>中性</span>
+          <span class="item"><span class="dot" style="background:#0aac23"></span>正面</span>
+        </div>
+      </div>
+      <div class="chart" id="chart-polarity"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>推文来源国家 Top 10</h2><span class="hint">按推文数量</span></div>
+      <div class="chart" id="chart-countries"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>热门推文互动特征（点赞 vs 转发）<span class="hint" style="margin-left:10px;font-weight:400">滚轮缩放 · 拖拽平移 · 双击复位</span></h2>
+        <div class="legend">
+          <span class="item"><span class="dot" style="background:#eb6263"></span>负面</span>
+          <span class="item"><span class="dot" style="background:#9c9c9c"></span>中性</span>
+          <span class="item"><span class="dot" style="background:#0aac23"></span>正面</span>
+        </div>
+      </div>
+      <div class="chart" id="chart-scatter"></div>
+    </div>
+
+    <div class="card span2">
+      <div class="card-head"><h2>互动量最高的热门推文 Top 10</h2><span class="hint">按点赞数排序</span></div>
+      <div class="chart" id="chart-top"></div>
+    </div>
+  </main>
+
+  <footer>
+    数据可视化大作业 · 实践任务三「编程式可视化实践项目」<br>
+    原始数据集（推文原始数据表.csv）经 Python 预处理后生成 data.json / data.js 供前端 D3.js 渲染
+  </footer>
+</div>
+
+<div class="tooltip" id="tooltip"></div>
+
+<script src="d3.v7.min.js"></script>
+<script src="data.js"></script>
+<script>
+"use strict";
+const DATA = window.DATA;
+
+/* ===== 常量与工具 ===== */
+const C = {
+  surface: "#191919", text: "#efefef", text2: "#9c9c9c",
+  grid: "#303030", base: "#474747",
+  blue: "#338ced", green: "#0aac23", red: "#eb6263", gray: "#9c9c9c",
+};
+const COUNTRY_CN = {
+  "The United States (US)": "美国",
+  "Republic of India (IN)": "印度",
+  "The United Kingdom (UK)": "英国",
+  "Commonwealth of Australia (AU)": "澳大利亚",
+  "Canada (CA)": "加拿大",
+  "Republic of Singapore (SG)": "新加坡",
+  "Pakistan": "巴基斯坦",
+  "Federal Republic of Germany (DE)": "德国",
+  "French Republic (FR)": "法国",
+  "Ireland (IE)": "爱尔兰",
+};
+function fmt(n) {
+  if (n == null) return "";
+  if (n >= 1e8) return (n / 1e8).toFixed(2) + " 亿";
+  if (n >= 1e4) return (n / 1e4).toFixed(1) + " 万";
+  return String(n);
+}
+function fmtInt(n) { return n.toLocaleString("zh-CN"); }
+function polClass(p) { return p > 0.1 ? "pos" : (p < -0.1 ? "neg" : "neu"); }
+
+/* ===== 年份联动状态 ===== */
+let currentYear = "all";
+function yearTotal(y) { return y === "all" ? DATA.kpi.total_tweets : DATA.year_kpi[y].tweets; }
+function getYearData(y) { return y === "all" ? DATA.all : DATA.yearly[y]; }
+
+/* ===== tooltip ===== */
+const tooltip = d3.select("#tooltip");
+function showTip(html, x, y) {
+  tooltip.html(html)
+    .style("opacity", 1)
+    .style("left", (x + 14) + "px")
+    .style("top", (y + 14) + "px");
+  const r = tooltip.node().getBoundingClientRect();
+  if (r.right > window.innerWidth - 8) tooltip.style("left", (x - r.width - 14) + "px");
+  if (r.bottom > window.innerHeight - 8) tooltip.style("top", (y - r.height - 14) + "px");
+}
+function hideTip() { tooltip.style("opacity", 0); }
+
+/* ===== 通用 SVG 骨架 ===== */
+function makeSvg(sel, w, h) {
+  d3.select(sel).selectAll("*").remove();
+  return d3.select(sel).append("svg")
+    .attr("width", w).attr("height", h)
+    .append("g").attr("transform", "translate(0,0)");
+}
+
+/* ===== 1. KPI ===== */
+function renderKPI() {
+  const k = DATA.kpi;
+  const items = [
+    { label: "推文总数", value: fmt(k.total_tweets), raw: fmtInt(k.total_tweets), accent: true },
+    { label: "点赞总数", value: fmt(k.total_like), raw: fmtInt(k.total_like) },
+    { label: "转发总数", value: fmt(k.total_rt), raw: fmtInt(k.total_rt) },
+    { label: "独立发帖用户", value: fmt(k.unique_users), raw: fmtInt(k.unique_users) },
+    { label: "覆盖国家 / 地区", value: k.unique_countries, raw: "10 个主要国家" },
+  ];
+  const root = d3.select("#kpi").selectAll(".kpi").data(items).join("div").attr("class", "kpi");
+  root.selectAll("*").remove();
+  root.append("div").attr("class", "label").text(d => d.label);
+  root.append("div").attr("class", d => "value" + (d.accent ? " accent" : "")).html(d => {
+    const m = String(d.value).match(/^([\d.]+)\s*(.*)$/);
+    return m ? m[1] + (m[2] ? '<span class="unit">' + m[2] + "</span>" : "") : d.value;
+  });
+  root.append("div").attr("class", "sub").text(d => d.raw);
+}
+
+/* ===== 2. 时间趋势 ===== */
+let metric = "count";
+const METRIC_LABEL = { count: "推文量", like: "点赞数", rt: "转发数" };
+function renderTimeline() {
+  const sel = "#chart-timeline";
+  const el = d3.select(sel).node();
+  const w = el.clientWidth, h = 340;
+  const margin = { top: 12, right: 20, bottom: 34, left: 62 };
+  const iw = w - margin.left - margin.right, ih = h - margin.top - margin.bottom;
+
+  const data = DATA.timeline.map(d => ({ ...d, t: new Date(d.month + "-01") }));
+  const x = d3.scaleTime()
+    .domain(d3.extent(data, d => d.t))
+    .range([0, iw]);
+  const y = d3.scaleLinear()
+    .domain([0, d3.max(data, d => d[metric]) * 1.05])
+    .range([ih, 0]).nice();
+
+  const svg = makeSvg(sel, w, h);
+  const g = svg.append("g").attr("transform", `translate(${margin.left},${margin.top})`);
+
+  // 网格
+  g.append("g").attr("class", "grid-lines")
+    .call(d3.axisLeft(y).ticks(5).tickSize(-iw).tickFormat(""))
+    .call(gg => gg.select(".domain").remove())
+    .call(gg => gg.selectAll("line").attr("stroke", C.grid).attr("stroke-dasharray", "2 3"));
+
+  // 面积
+  const area = d3.area()
+    .x(d => x(d.t)).y0(ih).y1(d => y(d[metric]))
+    .curve(d3.curveMonotoneX);
+  g.append("path").datum(data).attr("class", "area")
+    .attr("d", area).attr("fill", C.blue).attr("opacity", 0.16);
+
+  // 线
+  const line = d3.line()
+    .x(d => x(d.t)).y(d => y(d[metric]))
+    .curve(d3.curveMonotoneX);
+  g.append("path").datum(data).attr("class", "line")
+    .attr("d", line).attr("fill", "none")
+    .attr("stroke", C.blue).attr("stroke-width", 2);
+
+  // 轴
+  g.append("g").attr("transform", `translate(0,${ih})`)
+    .call(d3.axisBottom(x).ticks(8).tickFormat(d3.timeFormat("%Y")))
+    .call(gg => { gg.select(".domain").attr("stroke", C.base);
+      gg.selectAll("text").attr("fill", C.text2).attr("font-size", 11); });
+  g.append("g")
+    .call(d3.axisLeft(y).ticks(5).tickFormat(d => fmt(d)))
+    .call(gg => { gg.select(".domain").attr("stroke", C.base);
+      gg.selectAll("text").attr("fill", C.text2).attr("font-size", 11); });
+
+  // hover 交互
+  const bisect = d3.bisector(d => d.t).center;
+  const focusLine = g.append("line").attr("stroke", C.text2).attr("stroke-dasharray", "3 3")
+    .attr("y1", 0).attr("y2", ih).attr("opacity", 0);
+  const focusDot = g.append("circle").attr("r", 4.5).attr("fill", C.blue)
+    .attr("stroke", C.surface).attr("stroke-width", 2).attr("opacity", 0);
+
+  g.append("rect").attr("width", iw).attr("height", ih)
+    .attr("fill", "transparent")
+    .on("mousemove", function (event) {
+      const [mx] = d3.pointer(event);
+      const t = x.invert(mx);
+      const i = bisect(data, t);
+      const d = data[Math.min(data.length - 1, Math.max(0, i))];
+      focusLine.attr("x1", x(d.t)).attr("x2", x(d.t)).attr("opacity", 1);
+      focusDot.attr("cx", x(d.t)).attr("cy", y(d[metric])).attr("opacity", 1);
+      showTip(
+        `<div class="tt-title">${d3.timeFormat("%Y-%m")(d.t)}</div>
+         <div class="tt-row">${METRIC_LABEL[metric]}：<b>${fmtInt(d[metric])}</b></div>
+         <div class="tt-row">推文量：${fmtInt(d.count)} · 点赞：${fmt(d.like)} · 转发：${fmt(d.rt)}</div>`,
+        event.clientX, event.clientY);
+    })
+    .on("mouseleave", () => { focusLine.attr("opacity", 0); focusDot.attr("opacity", 0); hideTip(); });
+}
+
+/* ===== 3. 类别分布（横向条形图） ===== */
+function renderClasses() {
+  const sel = "#chart-classes";
+  const el = d3.select(sel).node();
+  const w = el.clientWidth, h = 340;
+  const margin = { top: 6, right: 66, bottom: 26, left: 96 };
+  const iw = w - margin.left - margin.right, ih = h - margin.top - margin.bottom;
+
+  const data = [...getYearData(currentYear).classes].sort((a, b) => a.count - b.count); // 升序，最大在上
+  const y = d3.scaleBand().domain(data.map(d => d.name)).range([0, ih]).padding(0.28);
+  const x = d3.scaleLinear().domain([0, d3.max(data, d => d.count) * 1.06]).range([0, iw]);
+
+  const svg = makeSvg(sel, w, h);
+  const g = svg.append("g").attr("transform", `translate(${margin.left},${margin.top})`);
+
+  g.append("g")
+    .call(d3.axisLeft(y).tickSize(0).tickPadding(8))
+    .call(gg => { gg.select(".domain").remove();
+      gg.selectAll("text").attr("fill", C.text).attr("font-size", 12); });
+
+  g.append("g").attr("transform", `translate(0,${ih})`)
+    .call(d3.axisBottom(x).ticks(5).tickFormat(d => fmt(d)))
+    .call(gg => { gg.select(".domain").attr("stroke", C.base);
+      gg.selectAll("text").attr("fill", C.text2).attr("font-size", 10); });
+
+  // 网格
+  g.append("g").attr("class", "grid-lines")
+    .call(d3.axisBottom(x).ticks(5).tickSize(-ih).tickFormat(""))
+    .call(gg => gg.select(".domain").remove())
+    .call(gg => gg.selectAll("line").attr("stroke", C.grid).attr("stroke-dasharray", "2 3"));
+
+  g.selectAll(".bar").data(data).join("rect").attr("class", "bar")
+    .attr("x", 0).attr("y", d => y(d.name))
+    .attr("width", d => x(d.count)).attr("height", y.bandwidth())
+    .attr("rx", 4).attr("fill", C.blue)
+    .attr("opacity", 0.9)
+    .on("mousemove", function (event, d) {
+      d3.select(this).attr("opacity", 1);
+      showTip(`<div class="tt-title">${d.name}</div>
+        <div class="tt-row">推文量：<b>${fmtInt(d.count)}</b></div>
+        <div class="tt-row">占比：${(d.count / yearTotal(currentYear) * 100).toFixed(1)}%</div>
+        <div class="tt-row">平均情感极性：${d.avg_polarity}</div>
+        <div class="tt-row">点赞：${fmt(d.like)} · 转发：${fmt(d.rt)}</div>`,
+        event.clientX, event.clientY);
+    })
+    .on("mouseleave", function () { d3.select(this).attr("opacity", 0.9); hideTip(); });
+
+  // 数值标签（条外右侧）
+  g.selectAll(".label").data(data).join("text").attr("class", "label")
+    .attr("x", d => x(d.count) + 6).attr("y", d => y(d.name) + y.bandwidth() / 2)
+    .attr("dy", "0.35em").attr("fill", C.text2).attr("font-size", 11)
+    .text(d => fmt(d.count));
+}
+
+/* ===== 4. 情感分布（发散柱状图） ===== */
+function renderPolarity() {
+  const sel = "#chart-polarity";
+  const el = d3.select(sel).node();
+  const w = el.clientWidth, h = 280;
+  const margin = { top: 12, right: 20, bottom: 32, left: 56 };
+  const iw = w - margin.left - margin.right, ih = h - margin.top - margin.bottom;
+
+  const data = getYearData(currentYear).polarity_hist.map((d, i) => ({
+    ...d,
+    center: +( -1 + (i + 0.5) * 0.2 ).toFixed(1),
+    color: i < 4 ? C.red : (i === 4 || i === 5 ? C.gray : C.green),
+  }));
+  const x = d3.scaleBand().domain(data.map(d => d.center)).range([0, iw]).padding(0.22);
+  const y = d3.scaleLinear().domain([0, d3.max(data, d => d.count) * 1.08]).range([ih, 0]).nice();
+
+  const svg = makeSvg(sel, w, h);
+  const g = svg.append("g").attr("transform", `translate(${margin.left},${margin.top})`);
+
+  g.append("g").attr("transform", `translate(0,${ih})`)
+    .call(d3.axisBottom(x).tickValues(data.map(d => d.center)).tickFormat(d => d))
+    .call(gg => { gg.select(".domain").attr("stroke", C.base);
+      gg.selectAll("text").attr("fill", C.text2).attr("font-size", 10); });
+
+  g.append("g")
+    .call(d3.axisLeft(y).ticks(5).tickFormat(d => fmt(d)))
+    .call(gg => { gg.select(".domain").attr("stroke", C.base);
+      gg.selectAll("text").attr("fill", C.text2).attr("font-size", 10); });
+
+  g.append("g").attr("class", "grid-lines")
+    .call(d3.axisLeft(y).ticks(5).tickSize(-iw).tickFormat(""))
+    .call(gg => gg.select(".domain").remove())
+    .call(gg => gg.selectAll("line").attr("stroke", C.grid).attr("stroke-dasharray", "2 3"));
+
+  g.selectAll(".bar").data(data).join("rect").attr("class", "bar")
+    .attr("x", d => x(d.center)).attr("y", d => y(d.count))
+    .attr("width", x.bandwidth()).attr("height", d => ih - y(d.count))
+    .attr("rx", 3).attr("fill", d => d.color)
+    .on("mousemove", function (event, d) {
+      showTip(`<div class="tt-title">极性区间 ${d.center}</div>
+        <div class="tt-row">推文量：<b>${fmtInt(d.count)}</b>（${(d.count / yearTotal(currentYear) * 100).toFixed(1)}%）</div>`,
+        event.clientX, event.clientY);
+    })
+    .on("mouseleave", hideTip);
+}
+
+/* ===== 5. 国家分布 ===== */
+function renderCountries() {
+  const sel = "#chart-countries";
+  const el = d3.select(sel).node();
+  const w = el.clientWidth, h = 340;
+  const margin = { top: 6, right: 66, bottom: 26, left: 78 };
+  const iw = w - margin.left - margin.right, ih = h - margin.top - margin.bottom;
+
+  const data = [...getYearData(currentYear).countries].sort((a, b) => a.count - b.count).map(d => ({
+    ...d, cn: COUNTRY_CN[d.country] || d.country,
+  }));
+  const y = d3.scaleBand().domain(data.map(d => d.cn)).range([0, ih]).padding(0.28);
+  const x = d3.scaleLinear().domain([0, d3.max(data, d => d.count) * 1.06]).range([0, iw]);
+
+  const svg = makeSvg(sel, w, h);
+  const g = svg.append("g").attr("transform", `translate(${margin.left},${margin.top})`);
+
+  g.append("g")
+    .call(d3.axisLeft(y).tickSize(0).tickPadding(8))
+    .call(gg => { gg.select(".domain").remove();
+      gg.selectAll("text").attr("fill", C.text).attr("font-size", 12); });
+
+  g.append("g").attr("transform", `translate(0,${ih})`)
+    .call(d3.axisBottom(x).ticks(5).tickFormat(d => fmt(d)))
+    .call(gg => { gg.select(".domain").attr("stroke", C.base);
+      gg.selectAll("text").attr("fill", C.text2).attr("font-size", 10); });
+
+  g.append("g").attr("class", "grid-lines")
+    .call(d3.axisBottom(x).ticks(5).tickSize(-ih).tickFormat(""))
+    .call(gg => gg.select(".domain").remove())
+    .call(gg => gg.selectAll("line").attr("stroke", C.grid).attr("stroke-dasharray", "2 3"));
+
+  g.selectAll(".bar").data(data).join("rect").attr("class", "bar")
+    .attr("x", 0).attr("y", d => y(d.cn))
+    .attr("width", d => x(d.count)).attr("height", y.bandwidth())
+    .attr("rx", 4).attr("fill", C.blue).attr("opacity", 0.9)
+    .on("mousemove", function (event, d) {
+      d3.select(this).attr("opacity", 1);
+      showTip(`<div class="tt-title">${d.cn}</div>
+        <div class="tt-row">推文量：<b>${fmtInt(d.count)}</b></div>
+        <div class="tt-row">占比：${(d.count / yearTotal(currentYear) * 100).toFixed(1)}%</div>`,
+        event.clientX, event.clientY);
+    })
+    .on("mouseleave", function () { d3.select(this).attr("opacity", 0.9); hideTip(); });
+
+  g.selectAll(".label").data(data).join("text").attr("class", "label")
+    .attr("x", d => x(d.count) + 6).attr("y", d => y(d.cn) + y.bandwidth() / 2)
+    .attr("dy", "0.35em").attr("fill", C.text2).attr("font-size", 11)
+    .text(d => fmt(d.count));
+}
+
+/* ===== 6. 散点图（支持滚轮缩放 / 拖拽平移 / 双击复位） ===== */
+function renderScatter() {
+  const sel = "#chart-scatter";
+  const el = d3.select(sel).node();
+  const w = el.clientWidth, h = 360;
+  const margin = { top: 12, right: 24, bottom: 40, left: 62 };
+  const iw = w - margin.left - margin.right, ih = h - margin.top - margin.bottom;
+
+  const data = getYearData(currentYear).scatter.map(d => ({ ...d, cls: polClass(d.polarity) }));
+  const colorOf = { pos: C.green, neu: C.gray, neg: C.red };
+
+  const x = d3.scaleSymlog().domain([d3.min(data, d => d.rt) * 0.75, d3.max(data, d => d.rt) * 1.2]).range([0, iw]);
+  const y = d3.scaleSymlog().domain([d3.min(data, d => d.like) * 0.75, d3.max(data, d => d.like) * 1.2]).range([ih, 0]);
+
+  const svg = makeSvg(sel, w, h);
+  const g = svg.append("g").attr("transform", `translate(${margin.left},${margin.top})`);
+
+  // 裁剪，防止缩放后散点溢出到轴外
+  svg.append("defs").append("clipPath").attr("id", "scatter-clip")
+    .append("rect").attr("width", iw).attr("height", ih);
+
+  const xAxis = s => d3.axisBottom(s).ticks(5).tickFormat(d => fmt(d));
+  const yAxis = s => d3.axisLeft(s).ticks(5).tickFormat(d => fmt(d));
+  const grid = s => d3.axisLeft(s).ticks(5).tickSize(-iw).tickFormat("");
+  const styleAxis = gg => {
+    gg.select(".domain").attr("stroke", C.base);
+    gg.selectAll("text").attr("fill", C.text2).attr("font-size", 10);
+  };
+  const styleGrid = gg => {
+    gg.select(".domain").remove();
+    gg.selectAll("line").attr("stroke", C.grid).attr("stroke-dasharray", "2 3");
+  };
+
+  g.append("g").attr("class", "grid").call(grid(y)).call(styleGrid);
+
+  const dots = g.append("g").attr("class", "dots").attr("clip-path", "url(#scatter-clip)");
+  dots.selectAll(".dot").data(data).join("circle").attr("class", "dot")
+    .attr("cx", d => x(d.rt)).attr("cy", d => y(d.like))
+    .attr("r", 4).attr("fill", d => colorOf[d.cls]).attr("fill-opacity", 0.72)
+    .attr("stroke", C.surface).attr("stroke-width", 1)
+    .on("mousemove", function (event, d) {
+      d3.select(this).attr("r", 6).attr("fill-opacity", 1).raise();
+      showTip(`<div class="tt-title">${d.class_name}</div>
+        <div class="tt-row">点赞：<b>${fmtInt(d.like)}</b> · 转发：<b>${fmtInt(d.rt)}</b></div>
+        <div class="tt-row">情感极性：${d.polarity.toFixed(2)} · 国家：${COUNTRY_CN[d.country] || d.country}</div>`,
+        event.clientX, event.clientY);
+    })
+    .on("mouseleave", function () { d3.select(this).attr("r", 4).attr("fill-opacity", 0.72); hideTip(); });
+
+  g.append("g").attr("class", "x-axis").attr("transform", `translate(0,${ih})`).call(xAxis(x)).call(styleAxis);
+  g.append("g").attr("class", "y-axis").call(yAxis(y)).call(styleAxis);
+
+  // 轴标题
+  g.append("text").attr("x", iw / 2).attr("y", ih + 30).attr("text-anchor", "middle")
+    .attr("fill", C.text2).attr("font-size", 11).text("转发数 →");
+  g.append("text").attr("transform", "rotate(-90)").attr("x", -ih / 2).attr("y", -44)
+    .attr("text-anchor", "middle").attr("fill", C.text2).attr("font-size", 11).text("点赞数 →");
+
+  // 缩放行为
+  const zoom = d3.zoom()
+    .scaleExtent([1, 60])
+    .on("start", hideTip)
+    .on("zoom", (event) => {
+      const zx = event.transform.rescaleX(x);
+      const zy = event.transform.rescaleY(y);
+      g.select(".x-axis").call(xAxis(zx)).call(styleAxis);
+      g.select(".y-axis").call(yAxis(zy)).call(styleAxis);
+      g.select(".grid").call(grid(zy)).call(styleGrid);
+      dots.selectAll(".dot").attr("cx", d => zx(d.rt)).attr("cy", d => zy(d.like));
+    });
+
+  svg.call(zoom);
+  svg.on("dblclick.zoom", null);
+  svg.on("dblclick", () => {
+    svg.transition().duration(300).call(zoom.transform, d3.zoomIdentity);
+  });
+}
+
+/* ===== 7. 热门推文表 ===== */
+function renderTop() {
+  const rows = getYearData(currentYear).top_tweets.map((t, i) => ({
+    rank: i + 1, text: (t.text || "").slice(0, 80),
+    like: t.like, rt: t.rt, cls: t.class_name, country: COUNTRY_CN[t.country] || t.country,
+  }));
+  const root = d3.select("#chart-top");
+  root.selectAll("*").remove();
+
+  const table = root.append("table");
+  const thead = table.append("thead").append("tr");
+  ["#", "推文内容", "点赞数", "转发数", "类别", "国家"].forEach((h, i) => {
+    thead.append("th").attr("class", i >= 2 && i <= 3 ? "num" : null).text(h);
+  });
+  const tbody = table.append("tbody");
+  tbody.selectAll("tr").data(rows).join("tr")
+    .each(function (d) {
+      const tr = d3.select(this);
+      tr.append("td").append("span").attr("class", "rank").text(d.rank);
+      tr.append("td").append("span").attr("class", "tweet-text").text(d.text);
+      tr.append("td").attr("class", "num").text(d.like.toLocaleString("zh-CN"));
+      tr.append("td").attr("class", "num").text(d.rt.toLocaleString("zh-CN"));
+      tr.append("td").append("span").attr("class", "badge").text(d.cls);
+      tr.append("td").text(d.country);
+    });
+}
+
+/* ===== 8. 年度概览 ===== */
+function renderYearKPI() {
+  const d = currentYear === "all"
+    ? { tweets: DATA.kpi.total_tweets, like: DATA.kpi.total_like, rt: DATA.kpi.total_rt, users: DATA.kpi.unique_users }
+    : DATA.year_kpi[currentYear];
+  const items = [
+    { label: "推文总量", value: fmt(d.tweets), raw: fmtInt(d.tweets), accent: true },
+    { label: "点赞总量", value: fmt(d.like), raw: fmtInt(d.like) },
+    { label: "转发总量", value: fmt(d.rt), raw: fmtInt(d.rt) },
+    { label: "独立发帖用户", value: fmt(d.users), raw: fmtInt(d.users) },
+  ];
+  const root = d3.select("#year-kpi").selectAll(".yk").data(items).join("div").attr("class", "yk");
+  root.selectAll("*").remove();
+  root.append("div").attr("class", "label").text(d => d.label);
+  root.append("div").attr("class", d => "value" + (d.accent ? " accent" : "")).html(d => {
+    const m = String(d.value).match(/^([\d.]+)\s*(.*)$/);
+    return m ? m[1] + (m[2] ? '<span class="unit">' + m[2] + "</span>" : "") : d.value;
+  });
+  root.append("div").attr("class", "sub").text(d => d.raw);
+}
+
+/* ===== 9. 年份选择器 ===== */
+function initYearSeg() {
+  const seg = d3.select("#year-seg");
+  const opts = ["all", ...DATA.years];
+  seg.selectAll("button").data(opts).join("button")
+    .attr("data-y", d => d)
+    .classed("active", d => d === currentYear)
+    .text(d => d === "all" ? "全部" : d)
+    .on("click", function (event, d) {
+      currentYear = d;
+      seg.selectAll("button").classed("active", x => x === d);
+      renderYearKPI();
+      renderClasses();
+      renderPolarity();
+      renderCountries();
+      renderScatter();
+      renderTop();
+    });
+}
+
+/* ===== 渲染 & 响应式 ===== */
+function renderAll() {
+  renderKPI();
+  renderTimeline();
+  renderYearKPI();
+  renderClasses();
+  renderPolarity();
+  renderCountries();
+  renderScatter();
+  renderTop();
+}
+
+d3.select("#metric-seg").selectAll("button").on("click", function () {
+  d3.selectAll("#metric-seg button").classed("active", false);
+  d3.select(this).classed("active", true);
+  metric = this.getAttribute("data-m");
+  renderTimeline();
+});
+
+let resizeTimer = null;
+window.addEventListener("resize", () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(renderAll, 200);
+});
+
+initYearSeg();
+renderAll();
+</script>
+</body>
+</html>
